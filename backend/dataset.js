@@ -52,16 +52,33 @@ function crearAcumulador() {
   const CLI = {};
   const metaCnt = {}, metaSedeCnt = {}, metaGrupoCnt = {};
   const aseKgM = {}; // asesor -> ym -> kg (por factura, no por cartera asignada)
+  const sedeAseKgM = {}; // Sede SAP -> Asesor SAP -> ym -> kg
   const rentGM = {}; // grupo -> {rev:{ym}, cost:{ym}, kg:{ym}}
   const aseRevM = {}, aseCostM = {};
   const fact = {}; // numero_factura -> {cli, dias, total, pag, paga}
   const allYM = new Set();
 
-  return { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, rentGM, aseRevM, aseCostM, fact, allYM };
+  return { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM };
 }
 
 function acumularFila(acc, r) {
-  const { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, rentGM, aseRevM, aseCostM, fact, allYM } = acc;
+  const { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM } = acc;
+
+  // Kilos tal cual los entrega SAP (campos Sede y Asesor de cada línea), sin
+  // exigir cliente ni código de artículo: así cuadran con la suma directa de SAP.
+  {
+    const ym = ymDeFecha(r.fecha_factura);
+    const kg = Number(r.kilos) || 0;
+    if (ym && kg) {
+      allYM.add(ym);
+      const ase = (r.asesor || '').toString().trim();
+      const sede = (r.sede || '').toString().trim() || '(Sin sede)';
+      if (ase) (aseKgM[ase] || (aseKgM[ase] = {}))[ym] = (aseKgM[ase][ym] || 0) + kg;
+      const sa = (sedeAseKgM[sede] || (sedeAseKgM[sede] = {}));
+      const sk = ase || '(Sin asesor)';
+      (sa[sk] || (sa[sk] = {}))[ym] = (sa[sk][ym] || 0) + kg;
+    }
+  }
 
   const gi = (name) => {
     name = (name || '').toString().trim() || '(s/g)';
@@ -74,7 +91,7 @@ function acumularFila(acc, r) {
     if (!name) return null;
     if (!CLI[name]) {
       CLI[name] = {
-        nit: '', ciu: '', dep: '', ase: '', fAse: '', plazo: '',
+        nit: '', ciu: '', dep: '', ase: '', fAse: '', sede: '', fSede: '', plazo: '',
         cc: 0, cu: 0, am: {}, regKg: {}, rev: 0, cost: 0, rgByG: {}
       };
     }
@@ -92,13 +109,15 @@ function acumularFila(acc, r) {
     // La cartera del cliente es del asesor de su factura más reciente (no del primero que llegue de SAP).
     const fAse = r.fecha_factura || '';
     if (r.asesor && String(r.asesor).trim() && (!c.ase || fAse >= c.fAse)) { c.ase = String(r.asesor).trim(); c.fAse = fAse; }
+    // Sede: el campo Sede de SAP (de la factura más reciente), no deducida del nombre del asesor.
+    if (r.sede && String(r.sede).trim() && (!c.sede || fAse >= c.fSede)) { c.sede = String(r.sede).trim(); c.fSede = fAse; }
     if (!c.plazo && r.plazo) c.plazo = String(r.plazo).trim();
 
     const ase = (r.asesor || '').toString().trim() || c.ase;
     if (ase) {
       const mv = Number(r.meta_anual_asesor) || 0;
       if (mv > 0) { const mc = metaCnt[ase] || (metaCnt[ase] = {}); mc[mv] = (mc[mv] || 0) + 1; }
-      const su = sucOf(ase);
+      const su = (r.sede || '').toString().trim() || sucOf(ase);
       const mvs = Number(r.meta_anual_sede) || 0;
       if (mvs > 0) { const mc = metaSedeCnt[su] || (metaSedeCnt[su] = {}); mc[mvs] = (mc[mvs] || 0) + 1; }
     }
@@ -143,11 +162,6 @@ function acumularFila(acc, r) {
           (aseCostM[ase] || (aseCostM[ase] = {}))[ym] = (aseCostM[ase][ym] || 0) + cost;
         }
       }
-
-      if (ase) {
-        const k = Number(r.kilos) || 0;
-        if (k) (aseKgM[ase] || (aseKgM[ase] = {}))[ym] = (aseKgM[ase][ym] || 0) + k;
-      }
     }
 
     const numF = (r.numero_factura || '').toString().trim();
@@ -163,7 +177,7 @@ function acumularFila(acc, r) {
 }
 
 function finalizarDataset(acc) {
-  const { cats, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, rentGM, aseRevM, aseCostM, fact, allYM } = acc;
+  const { cats, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM } = acc;
 
   const MONTHS = [...allYM].sort();
 
@@ -179,7 +193,7 @@ function finalizarDataset(acc) {
     }
     if (!a.length && c.cc <= 0) continue;
     clients[name] = {
-      nit: c.nit, ciu: c.ciu, dep: c.dep, ase: c.ase, plazo: c.plazo,
+      nit: c.nit, ciu: c.ciu, dep: c.dep, ase: c.ase, sede: c.sede, plazo: c.plazo,
       cc: c.cc, cu: c.cu, kg, a, mora: [],
       rev: Math.round(c.rev || 0), cost: Math.round(c.cost || 0),
       rg: Object.entries(c.rgByG || {}).map(([g, o]) => [+g, Math.round(o.rev), Math.round(o.cost)])
@@ -203,6 +217,11 @@ function finalizarDataset(acc) {
     const ser = MONTHS.map((ym) => Math.round(aseKgM[a][ym] || 0));
     const t = ser.reduce((s, v) => s + v, 0);
     if (t > 0) { aseKg[a] = t; aseKgMons[a] = ser; }
+  }
+  const sedeAseKgMons = {}; // { sede: { asesor: [kg por mes] } } con Sede y Asesor de SAP
+  for (const s in sedeAseKgM) {
+    sedeAseKgMons[s] = {};
+    for (const a in sedeAseKgM[s]) sedeAseKgMons[s][a] = MONTHS.map((ym) => Math.round(sedeAseKgM[s][a][ym] || 0));
   }
 
   const hasRent = Object.keys(rentGM).length > 0;
@@ -228,7 +247,7 @@ function finalizarDataset(acc) {
   const DATA = {
     months: MONTHS, cats, catalog, clients,
     ntop: Object.keys(clients).length, pct: 100, volshare: 100,
-    metaAse, metaSede, metaGrupo, aseKg, aseKgMons,
+    metaAse, metaSede, metaGrupo, aseKg, aseKgMons, sedeAseKgMons,
     hasRent, rentGrupoMon, aseRev, aseCost
   };
 
