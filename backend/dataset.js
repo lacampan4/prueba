@@ -64,14 +64,21 @@ function crearAcumulador() {
 function acumularFila(acc, r) {
   const { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM } = acc;
 
-  // Kilos tal cual los entrega SAP (campos Sede y Asesor de cada línea), sin
-  // exigir cliente ni código de artículo: así cuadran con la suma directa de SAP.
+  // Kilos y venta por asesor tal cual los entrega SAP (campos Sede, Asesor,
+  // Kilos y Valor_Total_Articulo de cada línea), sin exigir cliente ni código
+  // de artículo: así cuadran con la suma directa de SAP.
   {
     const ym = ymDeFecha(r.fecha_factura);
     const kg = Number(r.kilos) || 0;
+    const ase = (r.asesor || '').toString().trim();
+    if (ym && ase) {
+      const rev = Number(r.valor_total_articulo) || 0;
+      const cost = (Number(r.costo_kilo) || 0) * kg;
+      if (rev) (aseRevM[ase] || (aseRevM[ase] = {}))[ym] = (aseRevM[ase][ym] || 0) + rev;
+      if (cost) (aseCostM[ase] || (aseCostM[ase] = {}))[ym] = (aseCostM[ase][ym] || 0) + cost;
+    }
     if (ym && kg) {
       allYM.add(ym);
-      const ase = (r.asesor || '').toString().trim();
       const sede = (r.sede || '').toString().trim() || '(Sin sede)';
       if (ase) (aseKgM[ase] || (aseKgM[ase] = {}))[ym] = (aseKgM[ase][ym] || 0) + kg;
       const sa = (sedeAseKgM[sede] || (sedeAseKgM[sede] = {}));
@@ -157,10 +164,6 @@ function acumularFila(acc, r) {
         gm.rev[ym] = (gm.rev[ym] || 0) + rev;
         gm.cost[ym] = (gm.cost[ym] || 0) + cost;
         gm.kg[ym] = (gm.kg[ym] || 0) + kk;
-        if (ase) {
-          (aseRevM[ase] || (aseRevM[ase] = {}))[ym] = (aseRevM[ase][ym] || 0) + rev;
-          (aseCostM[ase] || (aseCostM[ase] = {}))[ym] = (aseCostM[ase][ym] || 0) + cost;
-        }
       }
     }
 
@@ -189,7 +192,8 @@ function finalizarDataset(acc) {
     for (const cod in c.am) {
       const s = MONTHS.map((ym) => Math.round(c.am[cod][ym] || 0));
       const t = s.reduce((x, y) => x + y, 0);
-      if (t > 0) { a.push([cod, s]); kg += t; }
+      // Las devoluciones (kilos negativos) restan, igual que en SAP; solo se omite lo que neto da 0.
+      if (t) { a.push([cod, s]); kg += t; }
     }
     if (!a.length && c.cc <= 0) continue;
     clients[name] = {
