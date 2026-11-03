@@ -183,22 +183,36 @@
   // Conexión en tiempo real: el servidor avisa EN EL MOMENTO en que otro
   // dispositivo inicia sesión, sin depender de que este dispositivo
   // pregunte (polling). Así la alerta sale sin necesidad de tocar nada.
+  // Se usa fetch (no EventSource) para mandar el token en la cabecera
+  // Authorization: en la URL quedaba guardado en los registros del servidor.
   let sse=null;
   function conectarSSE(token){
-    if(!token || !window.EventSource) return;
-    try{
-      sse=new EventSource(API_BASE+'/auth/sesion-stream?token='+encodeURIComponent(token));
-      sse.addEventListener('otroDispositivo', function(ev){
-        let d={}; try{ d=JSON.parse(ev.data); }catch(e){}
-        mostrarSesionExpulsada('otroDispositivo', d.message || d.mensaje);
-        if(sse) sse.close();
+    if(!token || !window.fetch || !window.TextDecoder) return;
+    const ctrl=new AbortController();
+    sse={close:function(){ ctrl.abort(); }};
+    fetch(API_BASE+'/auth/sesion-stream',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:ctrl.signal})
+      .then(async function(r){
+        if(!r.ok || !r.body) return;
+        const lector=r.body.getReader(), dec=new TextDecoder(); let buf='';
+        for(;;){
+          const {value,done}=await lector.read(); if(done) return;
+          buf+=dec.decode(value,{stream:true});
+          let i; while((i=buf.indexOf('\n\n'))>=0){
+            const msg=buf.slice(0,i); buf=buf.slice(i+2);
+            if(/^event: otroDispositivo$/m.test(msg)){
+              let d={}; try{ d=JSON.parse((msg.match(/^data: (.*)$/m)||[])[1]); }catch(e){}
+              mostrarSesionExpulsada('otroDispositivo', d.message || d.mensaje);
+              ctrl.abort(); return;
+            }
+          }
+        }
+      })
+      .catch(function(){})
+      .finally(function(){
+        // Si se corta (red, reinicio del servidor) se reconecta; mientras tanto
+        // el polling de comprobarSesion() sigue como respaldo.
+        if(!ctrl.signal.aborted && !sesionExpulsada) setTimeout(function(){ conectarSSE(sessionStorage.getItem(TOKEN_KEY)); }, 15000);
       });
-      sse.onerror=function(){
-        // Si se corta la conexión (red, el server la reinicia, etc.) el
-        // polling de comprobarSesion() sigue funcionando como respaldo
-        // hasta que EventSource reconecte solo.
-      };
-    }catch(e){}
   }
 
   let comprobacionEnCurso=false;

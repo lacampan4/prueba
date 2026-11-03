@@ -459,16 +459,33 @@ cargar();
   window.addEventListener('focus', comprobarSesion);
   window.addEventListener('pageshow', comprobarSesion);
 
+  // fetch con el token en la cabecera Authorization (no en la URL, donde
+  // quedaba guardado en los registros del servidor).
   function conectarSSE(token){
-    if(!token || !window.EventSource) return;
-    try{
-      sse=new EventSource(API_BASE+'/auth/sesion-stream?token='+encodeURIComponent(token));
-      sse.addEventListener('otroDispositivo', function(ev){
-        let d={}; try{ d=JSON.parse(ev.data); }catch(e){}
-        mostrarSesionExpulsada(d.message||d.mensaje);
-        if(sse) sse.close();
+    if(!token || !window.fetch || !window.TextDecoder) return;
+    const ctrl=new AbortController();
+    sse={close:function(){ ctrl.abort(); }};
+    fetch(API_BASE+'/auth/sesion-stream',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:ctrl.signal})
+      .then(async function(r){
+        if(!r.ok || !r.body) return;
+        const lector=r.body.getReader(), dec=new TextDecoder(); let buf='';
+        for(;;){
+          const {value,done}=await lector.read(); if(done) return;
+          buf+=dec.decode(value,{stream:true});
+          let i; while((i=buf.indexOf('\n\n'))>=0){
+            const msg=buf.slice(0,i); buf=buf.slice(i+2);
+            if(/^event: otroDispositivo$/m.test(msg)){
+              let d={}; try{ d=JSON.parse((msg.match(/^data: (.*)$/m)||[])[1]); }catch(e){}
+              mostrarSesionExpulsada(d.message||d.mensaje);
+              ctrl.abort(); return;
+            }
+          }
+        }
+      })
+      .catch(function(){})
+      .finally(function(){
+        if(!ctrl.signal.aborted && !sesionExpulsada) setTimeout(function(){ conectarSSE(sessionStorage.getItem(TOKEN_KEY)); }, 15000);
       });
-    }catch(e){}
   }
   const tokenInicial=sessionStorage.getItem(TOKEN_KEY);
   if(tokenInicial) conectarSSE(tokenInicial);

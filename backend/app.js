@@ -140,6 +140,15 @@ const PORT = process.env.PORT || 3000;
 // Middleware HTTP básico: JSON para req.body y CORS para el frontend en Vercel.
 // También aceptamos /api/* para que coincida con las rutas que consume el frontend.
 app.use(express.json({ limit: '2mb' }));
+app.disable('x-powered-by');
+// Cabeceras de seguridad: la API no se puede incrustar en otro sitio ni
+// interpretar como otro tipo de contenido.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 // CORS: el frontend está publicado en Vercel. Se acepta la URL actual
 // y también una lista configurable en CORS_ORIGIN (separada por comas).
 // No usamos credenciales/cookies; la sesión viaja por Bearer token.
@@ -153,15 +162,12 @@ const CORS_ORIGINS = Array.from(new Set([
     .filter(Boolean)
 ]));
 
+// Solo los orígenes de la lista: aceptar cualquier *.vercel.app dejaba entrar
+// a sitios de terceros (cualquiera puede crear uno). Para un preview de Vercel,
+// agregar su URL a CORS_ORIGIN en Render.
 function origenCORSPermitido(origin) {
   if (!origin) return true;
-  if (CORS_ORIGINS.includes('*') || CORS_ORIGINS.includes(origin)) return true;
-  // Permite previews de Vercel del mismo proyecto sin abrir CORS a cualquier sitio.
-  try {
-    const u = new URL(origin);
-    if (u.protocol === 'https:' && u.hostname.endsWith('.vercel.app')) return true;
-  } catch (_) {}
-  return false;
+  return CORS_ORIGINS.includes('*') || CORS_ORIGINS.includes(origin);
 }
 
 // Cabeceras explícitas antes de cualquier ruta. Esto hace que el preflight
@@ -405,13 +411,12 @@ app.post('/auth/logout', requiereAuth, (req, res) => {
 // ============================================================
 // AVISO EN TIEMPO REAL (SSE) — "otro dispositivo inició sesión"
 // ============================================================
-// EventSource del navegador no permite mandar headers personalizados,
-// así que aquí el token viaja por query string en vez de por
-// Authorization. Mientras la sesión siga siendo la activa, se mantiene
-// la conexión abierta esperando el aviso; si al conectar ya no es la
-// activa, se avisa de una vez.
+// El navegador abre este stream con fetch y el token en la cabecera
+// Authorization (no en la URL, donde quedaba en los registros). Mientras la
+// sesión siga siendo la activa, se mantiene la conexión abierta esperando el
+// aviso; si al conectar ya no es la activa, se avisa de una vez.
 app.get('/auth/sesion-stream', (req, res) => {
-  const payload = verificarTokenAuth(String(req.query.token || ''));
+  const payload = payloadAuth(req);
   if (!payload) { res.status(401).end(); return; }
   const username = String(payload.sub || '').trim().toLowerCase();
   const activa = sesionesActivas.get(username);
@@ -708,7 +713,8 @@ function validarFecha(fecha) {
 // devuelve error.message (puede incluir detalles internos de SAP,
 // rutas de archivos, etc.) directamente al cliente.
 function mensajeError(error) {
-  return process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : error.message;
+  // El detalle técnico solo se muestra en desarrollo local (NODE_ENV=development).
+  return process.env.NODE_ENV === 'development' ? error.message : 'Error interno del servidor';
 }
 
 // ============================================================
@@ -2236,7 +2242,7 @@ app.use((error, req, res, next) => {
   // El detalle completo del error (rutas internas, mensajes de SAP/base de datos,
   // etc.) solo se expone al cliente en desarrollo, para no filtrar
   // información interna a quien esté sondeando la API en producción.
-  const detalle = process.env.NODE_ENV === 'production' ? undefined : error.message;
+  const detalle = process.env.NODE_ENV === 'development' ? error.message : undefined;
   res.status(500).json({ ok: false, error: 'Error interno del servidor', detalle });
 });
 
