@@ -74,7 +74,7 @@ function acumularFila(acc, r) {
     if (!name) return null;
     if (!CLI[name]) {
       CLI[name] = {
-        nit: '', ciu: '', dep: '', ase: '', plazo: '',
+        nit: '', ciu: '', dep: '', ase: '', fAse: '', plazo: '',
         cc: 0, cu: 0, am: {}, regKg: {}, rev: 0, cost: 0, rgByG: {}
       };
     }
@@ -89,7 +89,9 @@ function acumularFila(acc, r) {
     if (!c.nit && r.nit) c.nit = String(r.nit).trim();
     if (!c.ciu && r.ciudad) c.ciu = String(r.ciudad).trim();
     if (!c.dep && r.departamento) c.dep = String(r.departamento).trim();
-    if (!c.ase && r.asesor) c.ase = String(r.asesor).trim();
+    // La cartera del cliente es del asesor de su factura más reciente (no del primero que llegue de SAP).
+    const fAse = r.fecha_factura || '';
+    if (r.asesor && String(r.asesor).trim() && (!c.ase || fAse >= c.fAse)) { c.ase = String(r.asesor).trim(); c.fAse = fAse; }
     if (!c.plazo && r.plazo) c.plazo = String(r.plazo).trim();
 
     const ase = (r.asesor || '').toString().trim() || c.ase;

@@ -1095,7 +1095,8 @@ async function consultarSAPPaginaInterna(inicio, fin, skip, top) {
 
   try {
     const response = await axios.get(SAP_BASE_URL, {
-      params: { $filter: filter, $format: 'json', $top: top, $skip: skip, $inlinecount: 'allpages' },
+      // $orderby: sin orden estable, $skip/$top (y las páginas en paralelo) repiten u omiten filas.
+      params: { $filter: filter, $format: 'json', $orderby: 'ID', $top: top, $skip: skip, $inlinecount: 'allpages' },
       httpsAgent: SAP_HTTPS_AGENT,
       timeout: 600000,
       headers: { Accept: 'application/json', Host: SAP_HOST },
