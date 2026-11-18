@@ -303,6 +303,16 @@ tbody tr:last-child td{ border-bottom:none; }
 .navlinks a.on{ background:linear-gradient(145deg,var(--acc),var(--ferrari-dk)); color:#fff; box-shadow:0 2px 8px rgba(225,6,0,.22); }
 @media print{ .navwrap{ display:none !important; } }
 
+.badge.has-why{ cursor:help; }
+#whyTip{ position:fixed; z-index:300; display:none; max-width:340px; background:var(--ink); color:#fff; border-radius:10px; padding:12px 14px; font-size:12px; line-height:1.4; box-shadow:0 10px 30px rgba(0,0,0,.25); pointer-events:none; }
+#whyTip .why-title{ font-weight:700; font-size:13px; margin-bottom:8px; }
+#whyTip .why-tbl{ width:100%; border-collapse:collapse; font-size:12px; }
+#whyTip .why-tbl td{ padding:4px 0; border-bottom:1px solid rgba(255,255,255,.12); vertical-align:top; color:#fff; }
+#whyTip .why-regla{ color:#8F9AB0; font-size:10.5px; }
+#whyTip .why-pts{ text-align:right; padding-left:12px; font-family:'IBM Plex Mono',monospace; color:#8F9AB0; white-space:nowrap; }
+#whyTip .why-pts.on{ color:#fff; font-weight:700; }
+#whyTip .why-total td{ border-bottom:none; font-weight:700; padding-top:6px; }
+#whyTip .why-escala{ margin-top:8px; color:#AEB7C9; font-size:11px; }
 </style>
 </head>
 <body>
@@ -521,7 +531,7 @@ tbody tr:last-child td{ border-bottom:none; }
     <div class="card">
       <div class="card-head">
         <div class="card-title">⚠️ Matriz de riesgo — todos los clientes</div>
-        <div class="hint-box" style="margin:0; padding:6px 12px; font-size:11px;">Crítico · Alto · Medio · Bajo — basado en valor vencido, antigüedad, % vencido y comportamiento histórico. Ordenado por score de riesgo, de mayor a menor.</div>
+        <div class="hint-box" style="margin:0; padding:6px 12px; font-size:11px;">Crítico · Alto · Medio · Bajo — basado en valor vencido, antigüedad, % vencido y comportamiento histórico. Ordenado por score de riesgo, de mayor a menor. <b>Pasa el mouse sobre el riesgo para ver por qué.</b></div>
       </div>
       <div class="table-scroll">
         <table id="tblRiesgo"><thead><tr>
@@ -764,6 +774,7 @@ tbody tr:last-child td{ border-bottom:none; }
   </div>
 </div>
 
+<div id="whyTip"></div>
 </body>
 <script id="legal-data" type="application/json">
 {
@@ -1056,12 +1067,19 @@ function aggregateClients(rows){
     else if(c.promAtraso<=60) c.comportamiento="Malo";
     else c.comportamiento="Crítico";
     // risk score
-    let score = 0;
-    if(c.vencida>=200e6) score+=3; else if(c.vencida>=50e6) score+=2; else if(c.vencida>=10e6) score+=1;
-    if(c.pctVencido>=90) score+=2; else if(c.pctVencido>=50) score+=1;
-    if(c.diasMax>=200) score+=3; else if(c.diasMax>=150) score+=2; else if(c.diasMax>0) score+=1;
-    if(c.facturasVenc>=10) score+=1;
-    if(c.comportamiento==="Crítico") score+=2; else if(c.comportamiento==="Malo") score+=1;
+    const ptsVal = c.vencida>=200e6 ? 3 : c.vencida>=50e6 ? 2 : c.vencida>=10e6 ? 1 : 0;
+    const ptsPct = c.pctVencido>=90 ? 2 : c.pctVencido>=50 ? 1 : 0;
+    const ptsDias = c.diasMax>=200 ? 3 : c.diasMax>=150 ? 2 : c.diasMax>0 ? 1 : 0;
+    const ptsFact = c.facturasVenc>=10 ? 1 : 0;
+    const ptsComp = c.comportamiento==="Crítico" ? 2 : c.comportamiento==="Malo" ? 1 : 0;
+    let score = ptsVal + ptsPct + ptsDias + ptsFact + ptsComp;
+    c.riskParts = [
+      {txt:`Valor vencido: ${fmtMoney(c.vencida)}`, regla:'≥$200M=3 · ≥$50M=2 · ≥$10M=1', pts:ptsVal},
+      {txt:`Cartera vencida: ${fmtPct(c.pctVencido,0)} de lo que debe`, regla:'≥90%=2 · ≥50%=1', pts:ptsPct},
+      {txt:`Factura más atrasada: ${fmtNum(c.diasMax)} días`, regla:'≥200=3 · ≥150=2 · con mora=1', pts:ptsDias},
+      {txt:`Facturas vencidas: ${fmtNum(c.facturasVenc)}`, regla:'10 o más=1', pts:ptsFact},
+      {txt:`Comportamiento de pago: ${c.comportamiento}${c.comportamiento==='Malo'&&c.promAtraso!==null?` (${Math.round(c.promAtraso)} días de atraso prom.)`:''}`, regla:'Crítico=2 · Malo=1', pts:ptsComp},
+    ];
     c.riskScore = score;
     c.riesgo = score>=8 ? "CRITICO" : score>=6 ? "ALTO" : score>=3 ? "MEDIO" : "BAJO";
     c.primeraCompraEsAprox = !c.primeraCompra && !!c.primeraCompraAprox;
@@ -1076,10 +1094,24 @@ function aggregateClients(rows){
   return out;
 }
 
-function riskBadge(r){
+function compTexto(c){
+  // En "Malo" se muestra tambien el atraso promedio de pago (dias por encima del plazo pactado)
+  if(c.comportamiento==="Malo" && c.promAtraso!==null && c.promAtraso!==undefined){
+    return `${esc(c.comportamiento)} <span style="color:var(--ink-faint); font-size:11px;">· ${Math.round(c.promAtraso)} días de atraso prom.</span>`;
+  }
+  return esc(c.comportamiento);
+}
+function riskBadge(r, c){
   const map = {CRITICO:["critico","Crítico"], ALTO:["alto","Alto"], MEDIO:["medio","Medio"], BAJO:["bajo","Bajo"]};
   const [cls,label] = map[r] || ["bajo","-"];
-  return `<span class="badge ${cls}"><span class="dot"></span>${label}</span>`;
+  const why = (c && c.riskParts) ? ` data-why="${escAttr(riskWhyHtml(c, label))}"` : '';
+  return `<span class="badge ${cls}${why?' has-why':''}"${why}><span class="dot"></span>${label}</span>`;
+}
+function riskWhyHtml(c, label){
+  const filas = c.riskParts.map(p=>`<tr><td>${esc(p.txt)}<div class="why-regla">${esc(p.regla)}</div></td><td class="why-pts${p.pts>0?' on':''}">+${p.pts}</td></tr>`).join('');
+  return `<div class="why-title">¿Por qué riesgo ${esc(label)}?</div>
+    <table class="why-tbl">${filas}<tr class="why-total"><td>Total</td><td class="why-pts on">${c.riskScore} pts</td></tr></table>
+    <div class="why-escala">0–2 Bajo · 3–5 Medio · 6–7 Alto · 8+ Crítico</div>`;
 }
 function prioBadge(p){
   const map = {P1:["p1","P1 · Inmediato"], P2:["p2","P2 · Prioritario"], P3:["p3","P3 · Seguimiento"], P4:["p4","P4 · Normal"]};
@@ -1335,7 +1367,7 @@ function renderRiesgo(clients){
     riesgoRenderer = attachSort('tblRiesgo', ()=> [..._lastClients].filter(c=>c.total>0).sort((a,b)=>b.riskScore-a.riskScore),
     c=>`<tr data-cli="${escAttr(c.cliente)}">
       <td>${nombreConPagare(c.cliente)}</td><td class="num">${fmtMoney(c.vencida)}</td><td class="num">${fmtPct(c.pctVencido,0)}</td>
-      <td class="num">${fmtNum(c.diasMax)}</td><td class="num">${fmtNum(c.facturasVenc)}</td><td>${esc(c.comportamiento)}</td><td>${riskBadge(c.riesgo)}</td></tr>`,
+      <td class="num">${fmtNum(c.diasMax)}</td><td class="num">${fmtNum(c.facturasVenc)}</td><td>${compTexto(c)}</td><td>${riskBadge(c.riesgo,c)}</td></tr>`,
       'vencida', -1);
   }
   riesgoRenderer();
@@ -1347,7 +1379,7 @@ function renderPrioridad(clients){
       }),
     c=>`<tr data-cli="${escAttr(c.cliente)}">
       <td>${prioBadge(c.prioridad)}</td><td>${esc(c.cliente)}</td><td class="num">${fmtMoney(c.vencida)}</td>
-      <td class="num">${fmtNum(c.diasMax)}</td><td class="num">${fmtNum(c.facturasVenc)}</td><td class="num">${fmtPct(c.pctVencido,0)}</td><td>${riskBadge(c.riesgo)}</td></tr>`,
+      <td class="num">${fmtNum(c.diasMax)}</td><td class="num">${fmtNum(c.facturasVenc)}</td><td class="num">${fmtPct(c.pctVencido,0)}</td><td>${riskBadge(c.riesgo,c)}</td></tr>`,
       null, -1);
   }
   prioridadRenderer();
@@ -1376,7 +1408,7 @@ function renderFacturas(rows, riskIndex){
       <td class="num" style="font-weight:600;">${fmtMoney(r.saldo)}</td><td class="mono">${r.fVenc}</td>
       <td class="num" style="color:var(--rojo);">${fmtNum(r.diasMora)}</td>
       <td><span class="badge" style="background:${BUCKET_COLORS_HEX[r.bucket]}22;color:${BUCKET_COLORS_HEX[r.bucket]}; font-size:10.5px;">${esc(BUCKET_LABELS[r.bucket]||'-')}</span></td>
-      <td>${esc(r.estado)}</td><td>${prioBadge(cl.prioridad)}</td><td>${riskBadge(cl.riesgo)}</td>
+      <td>${esc(r.estado)}</td><td>${prioBadge(cl.prioridad)}</td><td>${riskBadge(cl.riesgo,cl)}</td>
       <td class="mono" style="font-size:11px;${cl.primeraCompraEsAprox?'color:var(--ink-faint);':''}">${fmtDate(cl.primeraCompraFinal)}${cl.primeraCompraEsAprox?' *':''}</td></tr>`;},
       null, -1);
   }
@@ -1405,7 +1437,7 @@ function renderFacturasProximas(rows){
       return `<tr data-cli="${escAttr(r.cliente)}">
       <td>${esc(r.cliente)}</td><td style="font-size:11.5px; color:var(--ink-soft);">${esc(asesorCorto)}</td><td class="mono">${esc(r.factura)}</td>
       <td class="num" style="font-weight:600;">${fmtMoney(r.saldo)}</td><td class="mono">${r.fVenc}</td>
-      <td class="num">${fmtNum(Math.abs(r.diasMora))}</td><td>${esc(r.estado)}</td><td>${riskBadge(cl.riesgo)}</td>
+      <td class="num">${fmtNum(Math.abs(r.diasMora))}</td><td>${esc(r.estado)}</td><td>${riskBadge(cl.riesgo,cl)}</td>
       <td class="mono" style="font-size:11px;${cl.primeraCompraEsAprox?'color:var(--ink-faint);':''}">${fmtDate(cl.primeraCompraFinal)}${cl.primeraCompraEsAprox?' *':''}</td></tr>`;},
       null, 1);
   }
@@ -1420,7 +1452,7 @@ function renderDemora(clients){
       <td class="num" style="color:${c.promAtraso>10?'var(--rojo)':c.promAtraso>0?'var(--amarillo)':'var(--verde)'};font-weight:600;">${c.promAtraso.toFixed(1)}d</td>
       <td class="num">${fmtPct(c.pctATiempo,0)}</td>
       <td class="num" style="color:${c.vencida>0?'var(--rojo)':'var(--ink-faint)'};">${c.vencida>0?fmtMoney(c.vencida):'—'}</td>
-      <td>${riskBadge(c.riesgo)}</td></tr>`, 'promAtraso', -1);
+      <td>${riskBadge(c.riesgo,c)}</td></tr>`, 'promAtraso', -1);
   }
   demoraRenderer();
 }
@@ -1433,7 +1465,7 @@ function renderPuntual(clients){
       <td class="num" style="color:${c.promAtraso<=0?'var(--verde)':c.promAtraso<=5?'var(--amarillo)':'var(--rojo)'};font-weight:600;">${c.promAtraso.toFixed(1)}d</td>
       <td class="num">${fmtPct(c.pctATiempo,0)}</td>
       <td class="num" style="color:${c.vencida>0?'var(--rojo)':'var(--ink-faint)'};">${c.vencida>0?fmtMoney(c.vencida):'—'}</td>
-      <td>${riskBadge(c.riesgo)}</td></tr>`, 'promAtraso', 1);
+      <td>${riskBadge(c.riesgo,c)}</td></tr>`, 'promAtraso', 1);
   }
   puntualRenderer();
 }
@@ -1699,7 +1731,7 @@ window.__openClient = function(clienteName){
   document.getElementById('modalClienteName').textContent = clienteName;
   const vendedores = [...new Set(clientRows.map(r=>r.vendedor))];
   const vendedorTxt = vendedores.length===1 ? vendedores[0] : vendedores.length+' vendedores distintos';
-  document.getElementById('modalClienteMeta').innerHTML = `${riskBadge(agg.riesgo)} &nbsp; ${prioBadge(agg.prioridad)} &nbsp; Comportamiento: ${esc(agg.comportamiento)} &nbsp; · &nbsp; ${esc(vendedorTxt)}`;
+  document.getElementById('modalClienteMeta').innerHTML = `${riskBadge(agg.riesgo,agg)} &nbsp; ${prioBadge(agg.prioridad)} &nbsp; Comportamiento: ${compTexto(agg)} &nbsp; · &nbsp; ${esc(vendedorTxt)}`;
   const { pico, fechaPico } = calcularPicoCartera(clientRows);
   document.getElementById('modalExclNote').textContent = '';
   document.getElementById('modalKpis').innerHTML = [
@@ -2023,6 +2055,25 @@ document.getElementById('inputCargarArchivo').addEventListener('change', functio
   reader.onerror = function(){ showUploadStatus('err','No se pudo leer el archivo.'); };
   reader.readAsArrayBuffer(file);
 });
+
+// ============ EXPLICACION DEL RIESGO (al pasar el mouse) ============
+(function(){
+  const tip = document.getElementById('whyTip');
+  function place(e){
+    const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if(x + w > window.innerWidth - 8) x = e.clientX - w - pad;
+    if(y + h > window.innerHeight - 8) y = e.clientY - h - pad;
+    tip.style.left = Math.max(8,x) + 'px'; tip.style.top = Math.max(8,y) + 'px';
+  }
+  document.addEventListener('mouseover', e=>{
+    const b = e.target.closest('[data-why]');
+    if(!b){ tip.style.display='none'; return; }
+    tip.innerHTML = b.getAttribute('data-why'); tip.style.display='block'; place(e);
+  });
+  document.addEventListener('mousemove', e=>{ if(tip.style.display==='block') place(e); });
+  document.addEventListener('scroll', ()=>{ tip.style.display='none'; }, true);
+})();
 
 // ============ ACTUALIZAR DESDE SAP (API Cartera, con rango de fechas) ============
 // El navegador no llama directo a SAP (certificado autofirmado + credenciales): usa el backend,
