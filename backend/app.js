@@ -221,13 +221,13 @@ const AUTH_TOKEN_TTL_SECONDS = Number(process.env.AUTH_TOKEN_TTL_SECONDS || 2880
 const cryptoAuth = require('crypto');
 
 const PAGINAS_PERMITIDAS = [
-  'panorama-produccion','panorama-comercial','hoja-asesor','hoja-ruta-cliente','panorama-portafolio','planeacion-nogales','costos-produccion','panorama-margen','surtidos-sedes','cartera','usuarios'
+  'panorama-produccion','panorama-comercial','hoja-asesor','hoja-ruta-cliente','panorama-portafolio','planeacion-nogales','costos-produccion','panorama-margen','surtidos-sedes','cartera','confiabilidad-operacional','usuarios'
 ];
 const PERMISOS_POR_ROL = {
   admin: PAGINAS_PERMITIDAS,
   gerencia: PAGINAS_PERMITIDAS.filter(p => p !== 'usuarios'),
   comercio: ['panorama-comercial','hoja-asesor','hoja-ruta-cliente','panorama-portafolio','panorama-margen','surtidos-sedes'],
-  produccion: ['panorama-produccion','planeacion-nogales','costos-produccion','surtidos-sedes']
+  produccion: ['panorama-produccion','planeacion-nogales','costos-produccion','surtidos-sedes','confiabilidad-operacional']
 };
 
 function hashPassword(password, saltHex){
