@@ -13,6 +13,11 @@ button,select{font-family:inherit}
 button{cursor:pointer}
 button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #E10600;outline-offset:2px}
 @media print{.noprint{display:none!important}}
+/* barra de navegación, igual que en los demás tableros */
+.navlinks{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px;background:#fff;border:1px solid #e3e5e9;border-radius:12px}
+.navlinks a{font-family:'Oswald',sans-serif;font-weight:600;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase;color:#5a6066;text-decoration:none;padding:9px 14px;border-radius:8px;transition:.15s;white-space:nowrap}
+.navlinks a:hover{background:#f5f6f7;color:#14161a}
+.navlinks a.on{background:linear-gradient(145deg,#E10600,#B00500);color:#fff;box-shadow:0 2px 8px rgba(225,6,0,.22)}
 </style>
 <script>/* SheetJS 0.18.5 (mini) – lectura de Excel */
 /*! xlsx.js (C) 2013-present SheetJS -- http://sheetjs.com */
@@ -48,6 +53,19 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 <button type="button" onClick="{{toggleXls}}" aria-pressed="{{xlsPressed}}" style="background: linear-gradient(145deg, #E10600, #B00500); border: none; color: #ffffff; font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; padding: 0 16px; min-height: 44px; border-radius: 10px; box-shadow: 0 2px 8px rgba(225,6,0,.18)">Cargar Excel OT / OS</button>
 </div>
 </header>
+<div class="navwrap noprint"><div class="navlinks">
+<a href="panorama-comercial.html">COMERCIAL</a>
+<a href="panorama-portafolio.html">PORTAFOLIO</a>
+<a href="hoja-asesor.html">HOJA DE ASESOR</a>
+<a href="hoja-ruta-cliente.html">HOJA DE CLIENTE</a>
+<a href="panorama-margen.html">MARGEN</a>
+<a href="planeacion-nogales.html">PLANEACIÓN NOGALES</a>
+<a href="surtidos-sedes.html">SURTIDOS SEDES</a>
+<a href="cartera.html">CARTERA</a>
+<a href="panorama-produccion.html">PRODUCCIÓN</a>
+<a href="costos-produccion.html">COSTOS</a>
+<a class="on" href="confiabilidad-operacional.html">CONFIABILIDAD</a>
+</div></div>
 
 <!-- Cómo se calcula -->
 <sc-if value="{{showGuide}}" hint-placeholder-val="{{ false }}">
