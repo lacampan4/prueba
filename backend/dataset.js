@@ -58,7 +58,7 @@ function crearAcumulador() {
   const fact = {}; // numero_factura -> {cli, dias, total, pag, paga}
   const allYM = new Set();
 
-  return { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM };
+  return { cats, catIdx, catalog, CLI, metaCnt, metaSedeCnt, metaGrupoCnt, aseKgM, sedeAseKgM, rentGM, aseRevM, aseCostM, fact, allYM, revTotal: 0 };
 }
 
 function acumularFila(acc, r) {
@@ -71,6 +71,8 @@ function acumularFila(acc, r) {
     const ym = ymDeFecha(r.fecha_factura);
     const kg = Number(r.kilos) || 0;
     const ase = (r.asesor || '').toString().trim();
+    // Venta total del rango: todas las líneas, tengan o no cliente, asesor o código de artículo.
+    if (ym) acc.revTotal += Number(r.valor_total_articulo) || ((Number(r.valor_kilo) || 0) * kg);
     if (ym && ase) {
       const rev = Number(r.valor_total_articulo) || 0;
       const cost = (Number(r.costo_kilo) || 0) * kg;
@@ -99,7 +101,7 @@ function acumularFila(acc, r) {
     if (!CLI[name]) {
       CLI[name] = {
         nit: '', ciu: '', dep: '', ase: '', fAse: '', sede: '', fSede: '', plazo: '',
-        cc: 0, cu: 0, am: {}, regKg: {}, rev: 0, cost: 0, rgByG: {}
+        cc: 0, cu: 0, am: {}, regKg: {}, rev: 0, cost: 0, rgByG: {}, ases: new Set()
       };
     }
     return CLI[name];
@@ -121,6 +123,7 @@ function acumularFila(acc, r) {
     if (!c.plazo && r.plazo) c.plazo = String(r.plazo).trim();
 
     const ase = (r.asesor || '').toString().trim() || c.ase;
+    if (r.asesor && String(r.asesor).trim()) c.ases.add(String(r.asesor).trim());
     if (ase) {
       const mv = Number(r.meta_anual_asesor) || 0;
       if (mv > 0) { const mc = metaCnt[ase] || (metaCnt[ase] = {}); mc[mv] = (mc[mv] || 0) + 1; }
@@ -149,7 +152,13 @@ function acumularFila(acc, r) {
       const kk = Number(r.kilos) || 0;
       const am = c.am[cod] || (c.am[cod] = {});
       am[ym] = (am[ym] || 0) + kk;
-
+    }
+    // La venta se suma aunque la línea no traiga código de artículo (fletes, servicios, ajustes):
+    // antes esas líneas se perdían y "Facturado a la fecha" quedaba por debajo de SAP.
+    if (ym) {
+      allYM.add(ym);
+      const gidx = gi(grpNombre);
+      const kk = Number(r.kilos) || 0;
       const vk = Number(r.valor_kilo) || 0;
       const ck = Number(r.costo_kilo) || 0;
       // Usar el valor total de la línea SAP para ventas cuando existe.
@@ -202,6 +211,8 @@ function finalizarDataset(acc) {
       rev: Math.round(c.rev || 0), cost: Math.round(c.cost || 0),
       rg: Object.entries(c.rgByG || {}).map(([g, o]) => [+g, Math.round(o.rev), Math.round(o.cost)])
     };
+    // Asesores que le facturaron en el rango (solo si no es únicamente el de su cartera, para no inflar el JSON).
+    if (c.ases.size > 1 || (c.ases.size === 1 && !c.ases.has(c.ase))) clients[name].ases = [...c.ases];
   }
 
   for (const nf in fact) {
@@ -252,7 +263,7 @@ function finalizarDataset(acc) {
     months: MONTHS, cats, catalog, clients,
     ntop: Object.keys(clients).length, pct: 100, volshare: 100,
     metaAse, metaSede, metaGrupo, aseKg, aseKgMons, sedeAseKgMons,
-    hasRent, rentGrupoMon, aseRev, aseCost
+    hasRent, rentGrupoMon, aseRev, aseCost, revTotal: Math.round(acc.revTotal)
   };
 
   // No traemos stock/inventario desde SAP (la tabla facturacion no lo
