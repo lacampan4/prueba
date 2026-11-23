@@ -121,6 +121,9 @@ if (!SAP_TLS_REJECT_UNAUTHORIZED) {
 }
 
 const SAP_PAGE_SIZE = parseInt(process.env.SAP_PAGE_SIZE || '5000', 10);
+// Orden estable para paginar Facturación con $skip/$top (ver consultarSAPPaginaInterna).
+// Se apaga solo si SAP lo rechaza; SAP_FACT_ORDERBY='' lo desactiva a mano.
+let SAP_FACT_ORDERBY = process.env.SAP_FACT_ORDERBY === '' ? null : (process.env.SAP_FACT_ORDERBY || 'ID asc');
 // Los dashboards que forman parte de "Hoja de Ruta 6" usan el mismo flujo SAP directo.
 // Cinco de ellos además tienen agrupaciones específicas en backend. Se
 // calculan incrementalmente (igual que el dataset) mientras se pagina
@@ -1099,9 +1102,15 @@ async function consultarSAPPaginaInterna(inicio, fin, skip, top) {
   console.log(`Consultando SAP: ${inicio} → ${fin} | skip=${skip} | top=${top}`);
   actualizarActividad();
 
+  // Sin $orderby, HANA no garantiza el mismo orden entre peticiones: con $skip/$top
+  // las páginas se solapan (filas repetidas y otras que nunca llegan) aunque el total
+  // coincida con __count. Se ordena por la clave única ID.
+  const params = { $filter: filter, $format: 'json', $top: top, $skip: skip, $inlinecount: 'allpages' };
+  if (SAP_FACT_ORDERBY) params.$orderby = SAP_FACT_ORDERBY;
+
   try {
     const response = await axios.get(SAP_BASE_URL, {
-      params: { $filter: filter, $format: 'json', $top: top, $skip: skip, $inlinecount: 'allpages' },
+      params,
       httpsAgent: SAP_HTTPS_AGENT,
       timeout: 600000,
       headers: { Accept: 'application/json', Host: SAP_HOST },
@@ -1122,6 +1131,14 @@ async function consultarSAPPaginaInterna(inicio, fin, skip, top) {
       } catch {
         detalle = String(detalle);
       }
+    }
+
+    // Si SAP no acepta ordenar por ID, se sigue sin orden: la verificación de IDs
+    // repetidos en construirDesdeSAP impide que eso termine en datos mal sumados.
+    if (params.$orderby && (status === 400 || /\[260\]|invalid column|orderby/i.test(detalle))) {
+      console.warn(`⚠ SAP rechazó $orderby='${params.$orderby}' (HTTP ${status}). Se pagina sin orden.`);
+      SAP_FACT_ORDERBY = null;
+      return consultarSAPPaginaInterna(inicio, fin, skip, top);
     }
 
     const nuevoError = new Error(`SAP respondió con error${status ? ` HTTP ${status}` : ''}`);
@@ -1232,6 +1249,8 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
     let totalAcumulado = 0;   // filas útiles acumuladas (con ID)
     let recibidasTotal = 0;   // filas recibidas de SAP
     let sinId = 0;
+    let repetidas = 0;
+    const idsVistos = new Set(); // una misma línea (ID) nunca se suma dos veces
     let paginaGlobal = 0;
     let totalEsperado = 0;
 
@@ -1264,7 +1283,7 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
     for (let i = 0; i < partes.length; i++) {
       const parte = partes[i];
       const ym = parte.inicio.slice(0, 7);
-      const res = resumenMeses[ym] = { filasSAP: null, filasRecibidas: 0, filasSinID: 0, kilos: 0 };
+      const res = resumenMeses[ym] = { filasSAP: null, filasRecibidas: 0, filasSinID: 0, filasRepetidas: 0, kilos: 0, valor: 0 };
 
       const procesar = (results) => {
         for (const raw of results) {
@@ -1272,12 +1291,15 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
           res.filasRecibidas++;
           recibidasTotal++;
           if (!r.sap_id) { res.filasSinID++; sinId++; continue; }
+          if (idsVistos.has(r.sap_id)) { res.filasRepetidas++; repetidas++; continue; }
+          idsVistos.add(r.sap_id);
           acumularFila(acc, r);
           acumularFilaMargen(margenAcc, r);
           acumularFilaSurtidos(surtidosAcc, r);
           for (const nombre in agrupadores) agregarFilaAgrupador(agrupadores[nombre], r);
           if (SAP_MAX_FILAS_CRUDAS > 0) agregarFilaCruda(crudas, r, SAP_MAX_FILAS_CRUDAS);
           res.kilos += Number(r.kilos) || 0;
+          res.valor += Number(r.valor_total_articulo) || 0;
           totalAcumulado++;
         }
       };
@@ -1330,8 +1352,14 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
       if (conocido && res.filasRecibidas < countSAP) {
         throw new Error(`Consulta incompleta ${parte.inicio} → ${parte.fin}: SAP informa ${countSAP} registros y solo se recibieron ${res.filasRecibidas}.`);
       }
+      // Páginas solapadas: llegaron tantas filas como dice SAP, pero algunas repetidas y otras no.
+      const unicas = res.filasRecibidas - res.filasRepetidas;
+      if (conocido && unicas < countSAP) {
+        throw new Error(`Consulta inconsistente ${parte.inicio} → ${parte.fin}: SAP informa ${countSAP} registros, llegaron ${res.filasRecibidas} pero ${res.filasRepetidas} venían repetidos. Vuelve a intentar; si persiste, SAP no está entregando las páginas en un orden estable.`);
+      }
       res.kilos = Math.round(res.kilos);
-      console.log(`✓ ${ym}: ${res.filasRecibidas} filas${conocido ? ` de ${countSAP}` : ''} · ${res.kilos} kg`);
+      res.valor = Math.round(res.valor);
+      console.log(`✓ ${ym}: ${res.filasRecibidas} filas${conocido ? ` de ${countSAP}` : ''} · ${res.filasRepetidas} repetidas · ${res.kilos} kg · $${res.valor} valor total artículo`);
     }
 
     const dataset = finalizarDataset(acc);
