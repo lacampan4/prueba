@@ -1283,7 +1283,7 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
     for (let i = 0; i < partes.length; i++) {
       const parte = partes[i];
       const ym = parte.inicio.slice(0, 7);
-      const res = resumenMeses[ym] = { filasSAP: null, filasRecibidas: 0, filasSinID: 0, filasRepetidas: 0, kilos: 0, valor: 0 };
+      const res = resumenMeses[ym] = { filasSAP: null, filasRecibidas: 0, filasSinID: 0, filasRepetidas: 0, filasNegativas: 0, kilos: 0, valor: 0 };
 
       const procesar = (results) => {
         for (const raw of results) {
@@ -1293,6 +1293,9 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
           if (!r.sap_id) { res.filasSinID++; sinId++; continue; }
           if (idsVistos.has(r.sap_id)) { res.filasRepetidas++; repetidas++; continue; }
           idsVistos.add(r.sap_id);
+          // Igual que el export "Hoja de Ruta No. 6": sin notas crédito/devoluciones ni aplicación
+          // de anticipos (líneas con kilos o valor negativos), que restaban ~$180 mil M al facturado.
+          if ((Number(r.kilos) || 0) < 0 || (Number(r.valor_total_articulo) || 0) < 0) { res.filasNegativas++; continue; }
           acumularFila(acc, r);
           acumularFilaMargen(margenAcc, r);
           acumularFilaSurtidos(surtidosAcc, r);
@@ -1359,7 +1362,7 @@ async function construirDesdeSAP(inicio, fin, opciones = {}) {
       }
       res.kilos = Math.round(res.kilos);
       res.valor = Math.round(res.valor);
-      console.log(`✓ ${ym}: ${res.filasRecibidas} filas${conocido ? ` de ${countSAP}` : ''} · ${res.filasRepetidas} repetidas · ${res.kilos} kg · $${res.valor} valor total artículo`);
+      console.log(`✓ ${ym}: ${res.filasRecibidas} filas${conocido ? ` de ${countSAP}` : ''} · ${res.filasRepetidas} repetidas · ${res.filasNegativas} negativas excluidas · ${res.kilos} kg · $${res.valor} valor total artículo`);
     }
 
     const dataset = finalizarDataset(acc);
