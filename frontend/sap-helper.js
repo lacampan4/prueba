@@ -800,7 +800,21 @@
     return () => { activo = false; };
   }
 
+  // Un rango que cruza de ano (p. ej. dic 2026 - ene 2027) se carga y guarda
+  // ano por ano: cada ano queda con su propio dataset (dataset@AAAA), asi el
+  // selector de ano y el Comparativo anual tienen 2026 y 2027 por separado y
+  // cargar un ano nunca pisa los datos del otro.
   async function refreshDataCache(inicio, fin, button) {
+    const y0 = +String(inicio).slice(0, 4), y1 = +String(fin).slice(0, 4);
+    if (!(y1 > y0) || !PAGES_QUE_USAN_DATASET.has(currentPageFile())) {
+      return refreshDataCacheTramo(inicio, fin, button);
+    }
+    for (let y = y0; y <= y1; y++) {
+      await refreshDataCacheTramo(y === y0 ? inicio : y + '-01-01', y === y1 ? fin : y + '-12-31', button);
+    }
+  }
+
+  async function refreshDataCacheTramo(inicio, fin, button) {
     try {
       const page = currentPageFile();
       let filas = [];
