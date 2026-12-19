@@ -108,7 +108,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 </sc-if>
 <span role="status" style="font-size: 12.5px; flex: 1 1 260px; color: {{loadColor}}">{{loadMsg}}</span>
 </div>
-<p style="margin: 0; font-size: 12px; color: #5a6066; line-height: 1.6">El archivo debe tener dos hojas: <b>Órdenes de trabajo</b> (No., Creada, Solicitante, Responsable, Máquina, Prioridad, Códigos de falla, Reporte de falla, Requiere ATS, Requiere permiso, Estado, Cerrada) y <b>Órdenes de suministro</b> (No., Creada, Solicitante, Responsable, Prioridad, OT, Estado, Cerrada, Máquina, Descripción, Referencia, Marca, Código, Cantidad, Medida, Función, Entregado el, Recibido el).</p>
+<p style="margin: 0; font-size: 12px; color: #5a6066; line-height: 1.6">El archivo debe tener dos hojas: <b>Órdenes de trabajo</b> (No., Creada, Solicitante, Responsable, Máquina, Prioridad, Códigos de falla, Reporte de falla, Requiere ATS, Requiere permiso, Estado, Cerrada) y <b>Órdenes de suministro</b> (No., Creada, Solicitante, Responsable, Prioridad, OT, Estado, Cerrada, Máquina, Referencia, Marca, Código, Cantidad, Medida, Función, Entregado el, Recibido el).</p>
 </section>
 </sc-if>
 
@@ -688,7 +688,7 @@ class Component extends DCLogic {
       if (miss.length) throw new Error('a la hoja «' + hoja + '» le faltan las columnas: ' + miss.join(', ') + '.');
     };
     need(rOT, ['no.', 'creada', 'solicitante', 'responsable', 'maquina', 'prioridad', 'estado', 'cerrada'], shOT);
-    need(rOS, ['no.', 'creada', 'solicitante', 'responsable', 'prioridad', 'estado', 'maquina', 'descripcion', 'cantidad'], shOS);
+    need(rOS, ['no.', 'creada', 'solicitante', 'responsable', 'prioridad', 'estado', 'maquina', 'cantidad'], shOS);
     const ot = rOT.filter((r) => sv(r['no.']) && tsS(r['creada'])).map((r) => {
       const code = sv(r['codigos de falla']) || sv(r['codigo de falla']) || '';
       const sp = code.indexOf(' ');
@@ -708,7 +708,7 @@ class Component extends DCLogic {
         os.push(g);
       }
       const c = Number(r['cantidad']) || 0;
-      g.lines.push([sv(r['maquina']) || 'Sin máquina', sv(r['descripcion']), sv(r['referencia']), sv(r['marca']), sv(r['codigo']), Math.round(c * 100) / 100, sv(r['medida']), sv(r['funcion']), tsS(r['entregado el']), tsS(r['recibido el'])]);
+      g.lines.push([sv(r['maquina']) || 'Sin máquina', sv(r['descripcion']) || sv(r['funcion']), sv(r['referencia']), sv(r['marca']), sv(r['codigo']), Math.round(c * 100) / 100, sv(r['medida']), sv(r['funcion']), tsS(r['entregado el']), tsS(r['recibido el'])]);
     });
     return { ot, os };
   }
